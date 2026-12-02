@@ -58,6 +58,14 @@ func (m *userServiceRepoMock) MarkRegistrationLinkSent(
 	return m.linkClaimed, m.linkClaimErr
 }
 
+// GetApprovedTgIDByRole is not used by PhotoService.
+func (m *userServiceRepoMock) GetApprovedTgIDByRole(
+	_ context.Context,
+	_ string,
+) ([]int64, error) {
+	return nil, nil
+}
+
 // MonthlyReportByPeriod is not used by PhotoService; the report service has its own store.
 func (m *userServiceRepoMock) MonthlyReportByPeriod(
 	_ context.Context,

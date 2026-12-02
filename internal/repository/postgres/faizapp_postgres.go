@@ -32,6 +32,7 @@ type Repository interface {
 	MarkRegistrationLinkSent(ctx context.Context, tgID int64) (bool, error)
 	PhotoReportByPeriod(ctx context.Context, startDate time.Time, endDate time.Time) ([]models.ReportRow, error)
 	MonthlyReportByPeriod(ctx context.Context, startDate time.Time, endDate time.Time) ([]models.ReportRow, error)
+	GetApprovedTgIDByRole(ctx context.Context, role string) ([]int64, error)
 }
 
 type FaizAppRepo struct {
@@ -401,4 +402,28 @@ func (r *FaizAppRepo) MarkRegistrationLinkSent(ctx context.Context, tgID int64) 
 	}
 
 	return tag.RowsAffected() == 1, nil
+}
+
+func (r *FaizAppRepo) GetApprovedTgIDByRole(ctx context.Context, role string) ([]int64, error) {
+	log.Println("[REPOSITORY] querying users by role")
+	var tgIDs []int64
+	query := `SELECT tg_id FROM users WHERE role = $1 AND status = 'approved';`
+
+	rows, err := r.Pool.Query(ctx, query, role)
+	if err != nil {
+		return nil, fmt.Errorf("get approved tg ID by role: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var tgID int64
+		if err := rows.Scan(&tgID); err != nil {
+			return nil, fmt.Errorf("get approved tg ID by role: %w", err)
+		}
+		tgIDs = append(tgIDs, tgID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return tgIDs, nil
 }
