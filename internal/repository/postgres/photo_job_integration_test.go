@@ -613,3 +613,82 @@ func TestRetryPhotoJob(t *testing.T) {
 		t.Fatalf("retry unknown job: error = %v, want pgx.ErrNoRows", err)
 	}
 }
+
+func TestIsPhotoQueueEmpty(t *testing.T) {
+	dbURL := os.Getenv("TEST_DATABASE_URL")
+	if dbURL == "" {
+		t.Skip("TEST_DATABASE_URL is not set")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	pool, err := pgxpool.New(ctx, dbURL)
+	if err != nil {
+		t.Fatalf("create pool: %v", err)
+	}
+	defer pool.Close()
+
+	repo := NewFaizAppRepo(pool)
+
+	// The method looks at the whole table, so the test is skipped
+	// when other unfinished jobs are already there.
+	var others int
+	if err := pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM photo_jobs WHERE status IN ('pending', 'processing')`).Scan(&others); err != nil {
+		t.Fatalf("count unfinished jobs: %v", err)
+	}
+	if others != 0 {
+		t.Skipf("%d unfinished jobs already in the test database", others)
+	}
+
+	chatID := -randomTestTgID()
+	defer func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM photo_jobs WHERE chat_id = $1`, chatID)
+	}()
+
+	empty, err := repo.IsPhotoQueueEmpty(ctx)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !empty {
+		t.Fatal("queue is not empty before any job was added")
+	}
+
+	addJob := func(messageID int, status string) {
+		t.Helper()
+		_, err := pool.Exec(ctx, `
+			INSERT INTO photo_jobs (chat_id, telegram_message_id, telegram_user_id, sender_name, file_id, received_at, status)
+			VALUES ($1, $2, $3, 'Queue Test', 'file', NOW(), $4)`,
+			chatID, messageID, -chatID, status)
+		if err != nil {
+			t.Fatalf("add %s job: %v", status, err)
+		}
+	}
+
+	// Finished jobs do not count: done and dead will never be processed again.
+	addJob(1, "done")
+	addJob(2, "dead")
+
+	empty, err = repo.IsPhotoQueueEmpty(ctx)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !empty {
+		t.Fatal("queue with only done and dead jobs is not empty")
+	}
+
+	for _, status := range []string{"pending", "processing"} {
+		addJob(10+len(status), status)
+
+		empty, err = repo.IsPhotoQueueEmpty(ctx)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if empty {
+			t.Fatalf("queue with a %s job is empty", status)
+		}
+
+		_, _ = pool.Exec(ctx, `DELETE FROM photo_jobs WHERE chat_id = $1 AND status = $2`, chatID, status)
+	}
+}

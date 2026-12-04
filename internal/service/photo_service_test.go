@@ -58,6 +58,20 @@ func (m *userServiceRepoMock) MarkRegistrationLinkSent(
 	return m.linkClaimed, m.linkClaimErr
 }
 
+// IsPhotoQueueEmpty is not used by PhotoService.
+func (m *userServiceRepoMock) IsPhotoQueueEmpty(_ context.Context) (bool, error) {
+	return true, nil
+}
+
+// IsReportSent and MarkReportSent are not used by PhotoService.
+func (m *userServiceRepoMock) IsReportSent(_ context.Context, _ string, _ string) (bool, error) {
+	return false, nil
+}
+
+func (m *userServiceRepoMock) MarkReportSent(_ context.Context, _ string, _ string) error {
+	return nil
+}
+
 // GetApprovedTgIDByRole is not used by PhotoService.
 func (m *userServiceRepoMock) GetApprovedTgIDByRole(
 	_ context.Context,

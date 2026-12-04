@@ -33,6 +33,9 @@ type Repository interface {
 	PhotoReportByPeriod(ctx context.Context, startDate time.Time, endDate time.Time) ([]models.ReportRow, error)
 	MonthlyReportByPeriod(ctx context.Context, startDate time.Time, endDate time.Time) ([]models.ReportRow, error)
 	GetApprovedTgIDByRole(ctx context.Context, role string) ([]int64, error)
+	IsReportSent(ctx context.Context, day string, kind string) (bool, error)
+	MarkReportSent(ctx context.Context, day string, kind string) error
+	IsPhotoQueueEmpty(ctx context.Context) (bool, error)
 }
 
 type FaizAppRepo struct {
@@ -426,4 +429,41 @@ func (r *FaizAppRepo) GetApprovedTgIDByRole(ctx context.Context, role string) ([
 	}
 
 	return tgIDs, nil
+}
+func (r *FaizAppRepo) IsReportSent(ctx context.Context, day string, kind string) (bool, error) {
+	log.Println("[REPOSITORY] checking for sent report")
+	query := `SELECT EXISTS (SELECT 1 FROM sent_reports WHERE report_date = $1::date AND kind = $2)`
+
+	var exists bool
+
+	err := r.Pool.QueryRow(ctx, query, day, kind).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("check sent report: %w", err)
+	}
+	return exists, nil
+}
+
+func (r *FaizAppRepo) MarkReportSent(ctx context.Context, day string, kind string) error {
+	log.Println("[REPOSITORY] marking report sent")
+
+	query := `INSERT INTO sent_reports (report_date, kind) VALUES ($1::date, $2) ON CONFLICT DO NOTHING;`
+
+	_, err := r.Pool.Exec(ctx, query, day, kind)
+	if err != nil {
+		return fmt.Errorf("mark report sent: %w", err)
+	}
+
+	return nil
+}
+func (r *FaizAppRepo) IsPhotoQueueEmpty(ctx context.Context) (bool, error) {
+	log.Println("[REPOSITORY] checking the queue length")
+	var queue int
+	query := `SELECT COUNT(*) FROM photo_jobs WHERE status IN ('pending', 'processing');`
+
+	err := r.Pool.QueryRow(ctx, query).Scan(&queue)
+	if err != nil {
+		return false, fmt.Errorf("check queue length: %w", err)
+	}
+
+	return queue == 0, nil
 }
