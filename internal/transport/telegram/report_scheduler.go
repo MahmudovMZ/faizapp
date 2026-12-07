@@ -2,6 +2,8 @@ package telegram
 
 import (
 	"context"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/MahmudovMZ/faizapp/internal/models"
 	"github.com/MahmudovMZ/faizapp/internal/service"
@@ -43,4 +45,29 @@ var schedule = []scheduleReport{
 	{"noon", 12, 30, []string{models.RoleDispatcherMerch}},
 	{"evening", 16, 0, []string{models.RoleDispatcherMerch}},
 	{"month", 16, 0, []string{models.RoleDispatcherMerch, models.RoleDispatcherAnalytics}},
+}
+
+func splitMessage(text string, limit int) []string {
+	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	var parts []string
+	var b strings.Builder
+	size := 0
+
+	for _, line := range lines {
+		lineSize := utf8.RuneCountInString(line) + 1
+		if size+lineSize > limit && size > 0 {
+			parts = append(parts, b.String())
+			b.Reset()
+			size = 0
+		}
+		b.WriteString(line)
+		b.WriteString("\n")
+		size += lineSize
+
+	}
+	if size > 0 {
+		parts = append(parts, b.String())
+	}
+
+	return parts
 }
