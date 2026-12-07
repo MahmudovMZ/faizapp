@@ -36,6 +36,7 @@ type Repository interface {
 	IsReportSent(ctx context.Context, day string, kind string) (bool, error)
 	MarkReportSent(ctx context.Context, day string, kind string) error
 	IsPhotoQueueEmpty(ctx context.Context) (bool, error)
+	GetDispatcherCandidates(ctx context.Context) ([]models.User, error)
 }
 
 type FaizAppRepo struct {
@@ -466,4 +467,29 @@ func (r *FaizAppRepo) IsPhotoQueueEmpty(ctx context.Context) (bool, error) {
 	}
 
 	return queue == 0, nil
+}
+
+func (r *FaizAppRepo) GetDispatcherCandidates(ctx context.Context) ([]models.User, error) {
+	log.Println("[REPOSITORY] getting dispatcher candidates")
+	var users []models.User
+
+	query := `SELECT full_name, role, status FROM users WHERE role ILIKE '%Диспетчер%'`
+
+	rows, err := r.Pool.Query(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("get users by dispatcher: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var user models.User
+		if err := rows.Scan(&user.FullName, &user.Role, &user.Status); err != nil {
+			return nil, fmt.Errorf("get users by dispatcher: %w", err)
+		}
+		users = append(users, user)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return users, nil
 }

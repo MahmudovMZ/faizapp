@@ -58,6 +58,11 @@ func (m *userServiceRepoMock) MarkRegistrationLinkSent(
 	return m.linkClaimed, m.linkClaimErr
 }
 
+// GetDispatcherCandidates is not used by PhotoService.
+func (m *userServiceRepoMock) GetDispatcherCandidates(_ context.Context) ([]models.User, error) {
+	return nil, nil
+}
+
 // IsPhotoQueueEmpty is not used by PhotoService.
 func (m *userServiceRepoMock) IsPhotoQueueEmpty(_ context.Context) (bool, error) {
 	return true, nil

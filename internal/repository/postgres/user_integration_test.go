@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MahmudovMZ/faizapp/internal/models"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -446,5 +447,79 @@ func TestGetApprovedTgIDByRole(t *testing.T) {
 	}
 	if len(none) != 0 {
 		t.Fatalf("got %v for a role nobody has, want none", none)
+	}
+}
+
+func TestGetDispatcherCandidates(t *testing.T) {
+	dbURL := os.Getenv("TEST_DATABASE_URL")
+	if dbURL == "" {
+		t.Skip("TEST_DATABASE_URL is not set")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	pool, err := pgxpool.New(ctx, dbURL)
+	if err != nil {
+		t.Fatalf("create pool: %v", err)
+	}
+	defer pool.Close()
+
+	repo := NewFaizAppRepo(pool)
+
+	suffix := fmt.Sprintf("%d", randomTestTgID())
+	users := []struct {
+		tgID   int64
+		name   string
+		role   string
+		status string
+		want   bool
+	}{
+		{randomTestTgID(), "Candidate Merch " + suffix, models.RoleDispatcherMerch, "approved", true},
+		{randomTestTgID(), "Candidate Analytics " + suffix, models.RoleDispatcherAnalytics, "pending", true},
+		{randomTestTgID(), "Candidate Rejected " + suffix, models.RoleDispatcherMerch, "rejected", true},
+		{randomTestTgID(), "Candidate Sales Rep " + suffix, models.RoleSalesRep, "approved", false},
+	}
+
+	var tgIDs []int64
+	for _, u := range users {
+		tgIDs = append(tgIDs, u.tgID)
+	}
+	defer func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE tg_id = ANY($1)`, tgIDs)
+	}()
+
+	for _, u := range users {
+		_, err := pool.Exec(
+			ctx,
+			`INSERT INTO users (tg_id, full_name, status, role) VALUES ($1, $2, $3, $4)`,
+			u.tgID, u.name, u.status, u.role,
+		)
+		if err != nil {
+			t.Fatalf("create user %s: %v", u.name, err)
+		}
+	}
+
+	got, err := repo.GetDispatcherCandidates(ctx)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	found := map[string]models.User{}
+	for _, user := range got {
+		found[user.FullName] = user
+	}
+
+	for _, u := range users {
+		user, ok := found[u.name]
+		if ok != u.want {
+			t.Fatalf("%s (%s, %s) listed = %v, want %v", u.name, u.role, u.status, ok, u.want)
+		}
+		if !ok {
+			continue
+		}
+		if user.Role == nil || *user.Role != u.role || user.Status != u.status {
+			t.Fatalf("%s: role/status = %v/%q, want %q/%q", u.name, user.Role, user.Status, u.role, u.status)
+		}
 	}
 }
