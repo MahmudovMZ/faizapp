@@ -9,13 +9,12 @@ import (
 	"github.com/MahmudovMZ/faizapp/internal/service"
 )
 
-func noonReportText(dayReport *models.DayReport, moment time.Time) string {
+func reportNotSentText(dayReport *models.DayReport, moment time.Time) string {
 	var b strings.Builder
 
 	day := moment.In(service.DushanbeTimeZone).Format("02.01")
-
-	// Block 1: Not sent
-	fmt.Fprintf(&b, "Не отправили Мерч за %s\n", day)
+	at := moment.In(service.DushanbeTimeZone).Format("15:04")
+	fmt.Fprintf(&b, "Не отправили Мерч за %s к %s\n", day, at)
 
 	if len(dayReport.NotSent) == 0 {
 		b.WriteString("Нарушений нет. Все отправили\n")
@@ -25,9 +24,13 @@ func noonReportText(dayReport *models.DayReport, moment time.Time) string {
 		fmt.Fprintf(&b, "%s %s %s\n", row.SRCode, row.FullName, row.Territory)
 	}
 
-	b.WriteString("\n")
+	return b.String()
+}
+func noonReportSentLateText(dayReport *models.DayReport, moment time.Time) string {
+	var b strings.Builder
 
-	// Block 2: late
+	day := moment.In(service.DushanbeTimeZone).Format("02.01")
+
 	fmt.Fprintf(&b, "Опоздание на %s\n", day)
 	if len(dayReport.Late) == 0 {
 		b.WriteString("Опоздавших нет\n")
@@ -40,25 +43,12 @@ func noonReportText(dayReport *models.DayReport, moment time.Time) string {
 	return b.String()
 }
 
-func eveningReportText(dayReport *models.DayReport, moment time.Time) string {
+func eveningReportTotalText(dayReport *models.DayReport, moment time.Time) string {
 	emptyName := "Вакантно"
 
 	var b strings.Builder
 
 	day := moment.In(service.DushanbeTimeZone).Format("02.01")
-
-	// Block 1: Not sent
-	fmt.Fprintf(&b, "Не отправили Мерч к 16:00 за %s\n", day)
-
-	if len(dayReport.NotSent) == 0 {
-		b.WriteString("Нарушений нет. Все отправили\n")
-	}
-
-	for _, row := range dayReport.NotSent {
-		fmt.Fprintf(&b, "%s %s %s\n", row.SRCode, row.FullName, row.Territory)
-	}
-
-	b.WriteString("\n")
 
 	// Block 2: Result of the day
 	fmt.Fprintf(&b, "Итоговый отчет по Мерчу за %s\n", day)

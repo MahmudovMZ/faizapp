@@ -9,27 +9,69 @@ import (
 	"github.com/MahmudovMZ/faizapp/internal/service"
 )
 
-func TestNoonReportText(t *testing.T) {
-	// 10:47 in Dushanbe is 05:47 UTC: the text must show Dushanbe time.
-	lateAt := time.Date(2026, time.November, 28, 5, 47, 0, 0, time.UTC)
-
+func TestReportNotSentTextAtNoonAndEvening(t *testing.T) {
 	report := &models.DayReport{
 		NotSent: []models.ReportRow{
 			{SRCode: "SAM-3", FullName: "Сидоров Сидор", Territory: "Розница 1"},
 		},
+	}
+
+	tests := []struct {
+		name   string
+		moment time.Time
+		header string
+	}{
+		{
+			name:   "12:30 report",
+			moment: time.Date(2026, time.December, 7, 12, 30, 0, 0, service.DushanbeTimeZone),
+			header: "Не отправили Мерч за 07.12 к 12:30",
+		},
+		{
+			name:   "16:00 report",
+			moment: time.Date(2026, time.December, 7, 16, 0, 0, 0, service.DushanbeTimeZone),
+			header: "Не отправили Мерч за 07.12 к 16:00",
+		},
+		{
+			// 11:00 UTC is 16:00 in Dushanbe: the header must show Dushanbe time.
+			name:   "moment given in UTC",
+			moment: time.Date(2026, time.December, 7, 11, 0, 0, 0, time.UTC),
+			header: "Не отправили Мерч за 07.12 к 16:00",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			text := reportNotSentText(report, tt.moment)
+
+			if !strings.HasPrefix(text, tt.header+"\n") {
+				t.Fatalf("header = %q, want it to start with %q", text, tt.header)
+			}
+			if !strings.Contains(text, "SAM-3 Сидоров Сидор Розница 1") {
+				t.Fatalf("text does not list SAM-3:\n%s", text)
+			}
+			for _, unwanted := range []string{"Все отправили", "Опоздание", "Итоговый", "%!"} {
+				if strings.Contains(text, unwanted) {
+					t.Fatalf("text must not contain %q:\n%s", unwanted, text)
+				}
+			}
+		})
+	}
+}
+
+func TestNoonReportSentLateText(t *testing.T) {
+	// 10:47 in Dushanbe is 05:47 UTC: the text must show Dushanbe time.
+	lateAt := time.Date(2026, time.November, 28, 5, 47, 0, 0, time.UTC)
+
+	report := &models.DayReport{
 		Late: []models.ReportRow{
 			{SRCode: "SAE-4", FullName: "Петров Пётр", Territory: "Розница 2", FirstPhotoAt: &lateAt},
 		},
 	}
+	moment := time.Date(2026, time.November, 28, 12, 30, 0, 0, service.DushanbeTimeZone)
 
-	// 23:30 UTC on the 27th is already the 28th in Dushanbe.
-	moment := time.Date(2026, time.November, 27, 23, 30, 0, 0, time.UTC)
-
-	text := noonReportText(report, moment)
+	text := noonReportSentLateText(report, moment)
 
 	for _, want := range []string{
-		"Не отправили Мерч за 28.11",
-		"SAM-3 Сидоров Сидор Розница 1",
 		"Опоздание на 28.11",
 		"SAE-4 Петров Пётр Розница 2 10:47",
 	} {
@@ -38,39 +80,33 @@ func TestNoonReportText(t *testing.T) {
 		}
 	}
 
-	for _, unwanted := range []string{"Все отправили", "Опоздавших нет", "05:47", "%!"} {
+	for _, unwanted := range []string{"Опоздавших нет", "Не отправили", "05:47", "%!"} {
 		if strings.Contains(text, unwanted) {
 			t.Fatalf("text must not contain %q:\n%s", unwanted, text)
 		}
 	}
-
-	if strings.Index(text, "Не отправили") > strings.Index(text, "Опоздание") {
-		t.Fatalf("not-sent section must come before the late section:\n%s", text)
-	}
 }
 
-func TestNoonReportTextEmptyLists(t *testing.T) {
+func TestReportTextsEmptyLists(t *testing.T) {
 	moment := time.Date(2026, time.November, 5, 12, 30, 0, 0, service.DushanbeTimeZone)
 
-	text := noonReportText(&models.DayReport{}, moment)
+	notSent := reportNotSentText(&models.DayReport{}, moment)
+	for _, want := range []string{"Не отправили Мерч за 05.11 к 12:30", "Нарушений нет. Все отправили"} {
+		if !strings.Contains(notSent, want) {
+			t.Fatalf("not-sent text does not contain %q:\n%s", want, notSent)
+		}
+	}
 
-	for _, want := range []string{
-		"Не отправили Мерч за 05.11",
-		"Нарушений нет. Все отправили",
-		"Опоздание на 05.11",
-		"Опоздавших нет",
-	} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("text does not contain %q:\n%s", want, text)
+	late := noonReportSentLateText(&models.DayReport{}, moment)
+	for _, want := range []string{"Опоздание на 05.11", "Опоздавших нет"} {
+		if !strings.Contains(late, want) {
+			t.Fatalf("late text does not contain %q:\n%s", want, late)
 		}
 	}
 }
 
-func TestEveningReportText(t *testing.T) {
+func TestEveningReportTotalText(t *testing.T) {
 	report := &models.DayReport{
-		NotSent: []models.ReportRow{
-			{SRCode: "SAM-3", FullName: "Сидоров Сидор", Territory: "Розница 1"},
-		},
 		All: []models.ReportRow{
 			{SRCode: "SAM-1", FullName: "Иванов Иван", Territory: "Розница 1", PhotosNum: 9, Merch: 2},
 			{SRCode: "SAM-3", FullName: "Сидоров Сидор", Territory: "Розница 1", PhotosNum: 0, Merch: 0},
@@ -79,13 +115,12 @@ func TestEveningReportText(t *testing.T) {
 	}
 	moment := time.Date(2026, time.November, 28, 16, 0, 0, 0, service.DushanbeTimeZone)
 
-	text := eveningReportText(report, moment)
+	text := eveningReportTotalText(report, moment)
 
 	for _, want := range []string{
-		"Не отправили Мерч к 16:00 за 28.11",
-		"SAM-3 Сидоров Сидор Розница 1",
 		"Итоговый отчет по Мерчу за 28.11",
 		"SAM-1 Иванов Иван Розница 1 - Отправлено фото:9; Итого Мерч: 2",
+		"SAM-3 Сидоров Сидор Розница 1 - Отправлено фото:0; Итого Мерч: 0",
 		"SAM-5 Вакантно Розница 2 - Отправлено фото:0; Итого Мерч: 0",
 	} {
 		if !strings.Contains(text, want) {
@@ -93,26 +128,16 @@ func TestEveningReportText(t *testing.T) {
 		}
 	}
 
-	if strings.Contains(text, "%!") || strings.Contains(text, "Все отправили") {
+	if strings.Contains(text, "Не отправили") || strings.Contains(text, "%!") {
 		t.Fatalf("unexpected text:\n%s", text)
 	}
 
-	if strings.Index(text, "Не отправили") > strings.Index(text, "Итоговый") {
-		t.Fatalf("not-sent section must come before the totals:\n%s", text)
+	if strings.Index(text, "SAM-1") > strings.Index(text, "SAM-5") {
+		t.Fatalf("codes must keep their order:\n%s", text)
 	}
 
 	if report.All[2].FullName != "" {
 		t.Fatalf("the text must not change the report data, FullName = %q", report.All[2].FullName)
-	}
-}
-
-func TestEveningReportTextEveryoneSent(t *testing.T) {
-	moment := time.Date(2026, time.November, 28, 16, 0, 0, 0, service.DushanbeTimeZone)
-
-	text := eveningReportText(&models.DayReport{}, moment)
-
-	if !strings.Contains(text, "Нарушений нет. Все отправили") {
-		t.Fatalf("text does not say everyone sent:\n%s", text)
 	}
 }
 
