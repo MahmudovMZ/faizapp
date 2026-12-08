@@ -124,6 +124,97 @@ func (s *ReportScheduler) check(ctx context.Context, now time.Time) {
 }
 
 func (s *ReportScheduler) sendReport(ctx context.Context, report scheduleReport, due time.Time, dayKey string, missed bool) {
+	var msgLines []string
+	switch report.kind {
+	case "noon":
+		dayReport, err := s.reports.DailyReport(ctx, due)
+		if err != nil {
+			log.Printf("[REPORTS] sendReport: %v", err)
+			return
+		}
+		msgLines = append(msgLines, reportNotSentText(dayReport, due), noonReportSentLateText(dayReport, due))
+
+	case "evening":
+		dayReport, err := s.reports.DailyReport(ctx, due)
+		if err != nil {
+			log.Printf("[REPORTS] sendReport: %v", err)
+			return
+		}
+		msgLines = append(msgLines, reportNotSentText(dayReport, due), eveningReportTotalText(dayReport, due))
+
+	case "month":
+		monthRows, err := s.reports.MonthToDateMerch(ctx, due)
+		if err != nil {
+			log.Printf("[REPORTS] sendReport: %v", err)
+			return
+		}
+
+		msgLines = append(msgLines, monthReportText(monthRows, due))
+	default:
+		log.Printf("[REPORTS] unknown report kind %q", report.kind)
+		return
+	}
+
+	if missed {
+		day := due.In(service.DushanbeTimeZone).Format("02.01")
+		msgLines[0] = fmt.Sprintf("Пропущенный отчёт за %s\n", day) + msgLines[0]
+	}
+
+	var receivers []int64
+
+	for _, role := range report.role {
+		iIDs, err := s.store.GetApprovedTgIDByRole(ctx, role)
+		if err != nil {
+			log.Printf("[REPORTS] sendReport: %v", err)
+			return
+		}
+		receivers = append(receivers, iIDs...)
+	}
+
+	if len(receivers) == 0 {
+		receivers = append(receivers, s.adminID)
+		var b strings.Builder
+		fmt.Fprintf(&b, "Нет получателей с ролью %s\n", strings.Join(report.role, ", "))
+
+		candidates, err := s.store.GetDispatcherCandidates(ctx)
+		if err != nil {
+			log.Printf("[REPORTS] dispatcher candidates: %v", err)
+		}
+		if len(candidates) == 0 {
+			b.WriteString("Пользователей с ролью «Диспетчер» нет\n")
+		}
+		for _, user := range candidates {
+			role := ""
+			if user.Role != nil {
+				role = *user.Role
+			}
+			fmt.Fprintf(&b, "%s — %s — %s\n", user.FullName, role, user.Status)
+		}
+		b.WriteString("\n")
+		msgLines[0] = b.String() + msgLines[0]
+	}
+
+	delivered := 0
+	for _, tgID := range receivers {
+		ok := true
+		for _, text := range msgLines {
+			if err := s.sendLong(tgID, text); err != nil {
+				log.Printf("[REPORTS] send %s %s to %d: %v", report.kind, dayKey, tgID, err)
+				ok = false
+				break
+			}
+		}
+		if ok {
+			delivered++
+		}
+	}
+	if delivered == 0 {
+		log.Printf("[REPORTS] %s %s reached nobody, will retry", report.kind, dayKey)
+		return
+	}
+	if err := s.store.MarkReportSent(ctx, dayKey, report.kind); err != nil {
+		log.Printf("[REPORTS] mark %s %s sent: %v", report.kind, dayKey, err)
+	}
 
 }
 
