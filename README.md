@@ -41,8 +41,10 @@ The first version is intentionally focused: Telegram is the user interface, Post
 | Parallel photo workers and photo timeout | ✅ Implemented |
 | Telegram album id stored (metadata only) | ✅ Implemented |
 | Durable photo queue and retries | ✅ Implemented |
+| Merch accounting (photos ÷ photos per merch of the brand) | ✅ Implemented |
+| Scheduled reports at 12:30 and 16:00, month-to-date merch | ✅ Implemented |
 | Dispatcher verification | ⬜ Planned |
-| Plans, reminders, reports | ⬜ Planned |
+| Plans, reminders, reports on request | ⬜ Planned |
 | VPS deployment and backups | ⬜ Planned |
 
 ## Current workflow
@@ -61,6 +63,8 @@ Long polling (main loop)
      └── photos ──► photo_jobs table ──► PHOTO_WORKERS goroutines
                                               │
 Telegram transport ◄─────────────────────────┘
+     ▲
+     └── report scheduler (once a minute): 12:30 / 16:00 reports ──► dispatchers
      │
      ├── Registration and approval
      ├── Role and group assignment
@@ -93,7 +97,8 @@ The current role catalog contains:
 
 - Sales Representative / Merchandiser;
 - Supervisor;
-- Dispatcher;
+- Dispatcher - Merchandising (receives the 12:30 and 16:00 reports);
+- Dispatcher - Analytics (receives the month-to-date merch report);
 - Commercial Director;
 - Senior Supervisor.
 
@@ -154,6 +159,23 @@ Telegram photo → photo_jobs → worker → Download → SHA-256 → PostgreSQL
 
 The caption is stored for future analysis. It is not interpreted yet.
 
+### Reports
+
+The bot sends reports to dispatchers by itself, in Dushanbe time (UTC+5), except on Sundays:
+
+| Time | Messages | Receivers |
+|---|---|---|
+| 12:30 | who has not sent photos; who was late (first photo after the territory's late time + 10 minutes) | Dispatcher - Merchandising |
+| 16:00 | who has not sent photos; totals for every SR code (photos, merch) | Dispatcher - Merchandising |
+| 16:00 | merch per SR code from the 1st of the month | both dispatcher roles |
+
+- **Merch** = photos ÷ photos per merch of the code's brand, rounded half up per day; the month figure is the sum of the days.
+- Totals are not stored; every report is counted from `photos`.
+- Each sent report is recorded in `sent_reports`, so it goes out once even after a restart. If the bot was off, the missed report of the day before is sent at start with «Пропущенный отчёт за ДД.ММ», after the photo queue is empty.
+- With no approved receiver, the report goes to the admin with the list of users whose role contains «Диспетчер».
+
+Details: the [Reports](https://github.com/MahmudovMZ/faizapp/wiki/Reports) wiki page.
+
 ## Photo verification roadmap
 
 Already done: parallel workers, photo timeout, exact duplicates by SHA-256, album id stored, durable photo queue with retries, replies only on anomalies, registration link sent once. The next photo capabilities are planned in this order:
@@ -162,7 +184,7 @@ Already done: parallel workers, photo timeout, exact duplicates by SHA-256, albu
 2. send possible duplicates to the dispatcher for a decision;
 3. store the verification result and notify the employee.
 
-**Merch counting:** merch = number of counted photos ÷ a coefficient. Albums are **not** used to form before/after pairs: on a weak mobile connection one or more photos of an album may never finish uploading, so an album is not a reliable unit.
+**Merch counting** (implemented): merch = number of photos ÷ photos per merch of the brand, rounded half up per day. Albums are **not** used to form before/after pairs: on a weak mobile connection one or more photos of an album may never finish uploading, so an album is not a reliable unit.
 
 Note: Telegram strips EXIF metadata from compressed photos, so the shooting date is only available when a photo is sent as a file.
 
@@ -291,7 +313,7 @@ The tests create their own rows with random Telegram IDs and delete them afterwa
 
 PostgreSQL is the persistent source of truth. Schema changes are introduced only through versioned migrations.
 
-Current and planned entities include users, roles, work groups, territories, SR codes, photos, plans, comments, verification results, and operational statistics.
+Current entities: users, roles, work groups, territories (with their late time), SR codes (with their report position), brands (with photos per merch), photos, the photo job queue and the record of sent reports. Planned: plans, comments and verification results. Operational totals are computed from `photos`, not stored.
 
 Telegram handlers must not contain raw SQL.
 
@@ -337,11 +359,13 @@ Telegram handlers must not contain raw SQL.
 
 ### Automation and reporting — planned
 
+- [x] Merch accounting (photos ÷ photos per merch of the brand).
+- [x] Scheduled daily reports at 12:30 and 16:00 for dispatchers.
+- [x] Month-to-date merch report.
+- [x] Missed reports after downtime.
 - [ ] Daily and monthly plans.
-- [ ] Scheduled performance checks.
 - [ ] Employee reminders.
-- [ ] End-of-day summaries.
-- [ ] Dispatcher statistics.
+- [ ] Weekly/monthly reports on request.
 - [ ] Management reports and Excel-compatible exports.
 
 ### Operations — planned
@@ -396,22 +420,20 @@ go test ./...
 ## Current focus
 
 ```text
-Reliable photo intake
+Pilot
     │
-    ├── Workers and timeout   ✅
-    ├── Album id stored       ✅
-    ├── Durable queue and retries ✅
-    ├── Reply only on anomalies   ✅
-    └── Registration link once    ✅
+    ├── Reliable photo intake            ✅
+    ├── Merch and scheduled reports      ✅
+    ├── Database cleanup before launch   ← next
+    ├── VPS deployment and backups
+    └── End-to-end acceptance
 ```
-
-Next for the pilot: daily statistics with merch (photo count ÷ coefficient), then VPS deployment with backups and end-to-end acceptance.
 
 ## Project status
 
 **Active development**
 
-The application foundation, user-management workflows, group assignments, the photo-reporting layer (including unregistered senders, role-based counting, parallel workers, a durable photo queue, anomaly-only replies and a one-time registration link) are implemented. The next step towards the pilot is daily statistics with merch accounting.
+The application foundation, user-management workflows, group assignments, the photo-reporting layer (including unregistered senders, role-based counting, parallel workers, a durable photo queue, anomaly-only replies and a one-time registration link), merch accounting and scheduled reports for dispatchers are implemented. The next step towards the pilot is VPS deployment.
 
 ## License
 
