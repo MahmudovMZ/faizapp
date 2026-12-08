@@ -314,3 +314,140 @@ func TestTerritoriesLateAfter(t *testing.T) {
 		t.Fatal("insert with late_after NULL succeeded, want NOT NULL error")
 	}
 }
+
+// Migration 26: one row per report day and kind; only known kinds are accepted.
+func TestSentReportsTable(t *testing.T) {
+	dbURL := os.Getenv("TEST_DATABASE_URL")
+	if dbURL == "" {
+		t.Skip("TEST_DATABASE_URL is not set")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	pool, err := pgxpool.New(ctx, dbURL)
+	if err != nil {
+		t.Fatalf("create pool: %v", err)
+	}
+	defer pool.Close()
+
+	// Everything runs in one transaction that is rolled back at the end.
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	insert := func(day string, kind string) error {
+		// A savepoint lets the transaction continue after an expected error.
+		if _, err := tx.Exec(ctx, `SAVEPOINT attempt`); err != nil {
+			t.Fatalf("savepoint: %v", err)
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO sent_reports (report_date, kind) VALUES ($1::date, $2)`, day, kind)
+		if err != nil {
+			_, _ = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT attempt`)
+		}
+		return err
+	}
+
+	// A day far in the past keeps real report rows out of the way.
+	const day = "2001-05-07"
+
+	for _, kind := range []string{"noon", "evening", "month"} {
+		if err := insert(day, kind); err != nil {
+			t.Fatalf("insert %s: %v", kind, err)
+		}
+	}
+
+	if err := insert(day, "evening"); err == nil {
+		t.Fatal("second evening report for the same day was accepted, want a primary key error")
+	}
+
+	if err := insert("2001-05-08", "evening"); err != nil {
+		t.Fatalf("evening report for the next day: %v", err)
+	}
+
+	if err := insert(day, "evning"); err == nil {
+		t.Fatal("unknown report kind was accepted, want a CHECK error")
+	}
+
+	var sentAtSet bool
+	err = tx.QueryRow(ctx, `SELECT sent_at IS NOT NULL FROM sent_reports WHERE report_date = $1::date AND kind = 'noon'`, day).Scan(&sentAtSet)
+	if err != nil {
+		t.Fatalf("read sent_at: %v", err)
+	}
+	if !sentAtSet {
+		t.Fatal("sent_at is empty, want the default NOW()")
+	}
+}
+
+func TestIsReportSentAndMarkReportSent(t *testing.T) {
+	dbURL := os.Getenv("TEST_DATABASE_URL")
+	if dbURL == "" {
+		t.Skip("TEST_DATABASE_URL is not set")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	pool, err := pgxpool.New(ctx, dbURL)
+	if err != nil {
+		t.Fatalf("create pool: %v", err)
+	}
+	defer pool.Close()
+
+	repo := NewFaizAppRepo(pool)
+
+	// A day far in the past keeps real report rows out of the way.
+	const day = "2001-06-11"
+	const nextDay = "2001-06-12"
+
+	defer func() {
+		_, _ = pool.Exec(context.Background(),
+			`DELETE FROM sent_reports WHERE report_date IN ($1::date, $2::date)`, day, nextDay)
+	}()
+
+	sent, err := repo.IsReportSent(ctx, day, "evening")
+	if err != nil {
+		t.Fatalf("is sent before marking: %v", err)
+	}
+	if sent {
+		t.Fatal("report is sent before it was marked")
+	}
+
+	if err := repo.MarkReportSent(ctx, day, "evening"); err != nil {
+		t.Fatalf("mark sent: %v", err)
+	}
+
+	sent, err = repo.IsReportSent(ctx, day, "evening")
+	if err != nil {
+		t.Fatalf("is sent after marking: %v", err)
+	}
+	if !sent {
+		t.Fatal("report is not sent after it was marked")
+	}
+
+	// Marking the same report again is not an error.
+	if err := repo.MarkReportSent(ctx, day, "evening"); err != nil {
+		t.Fatalf("mark the same report twice: %v", err)
+	}
+
+	// Other kinds and other days stay unsent.
+	for _, other := range []struct{ day, kind string }{
+		{day, "noon"},
+		{day, "month"},
+		{nextDay, "evening"},
+	} {
+		sent, err := repo.IsReportSent(ctx, other.day, other.kind)
+		if err != nil {
+			t.Fatalf("is sent %s %s: %v", other.day, other.kind, err)
+		}
+		if sent {
+			t.Fatalf("%s %s is sent, want not sent", other.day, other.kind)
+		}
+	}
+
+	if err := repo.MarkReportSent(ctx, day, "evning"); err == nil {
+		t.Fatal("unknown report kind was accepted, want an error")
+	}
+}

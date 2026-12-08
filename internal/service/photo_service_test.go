@@ -58,6 +58,33 @@ func (m *userServiceRepoMock) MarkRegistrationLinkSent(
 	return m.linkClaimed, m.linkClaimErr
 }
 
+// GetDispatcherCandidates is not used by PhotoService.
+func (m *userServiceRepoMock) GetDispatcherCandidates(_ context.Context) ([]models.User, error) {
+	return nil, nil
+}
+
+// IsPhotoQueueEmpty is not used by PhotoService.
+func (m *userServiceRepoMock) IsPhotoQueueEmpty(_ context.Context) (bool, error) {
+	return true, nil
+}
+
+// IsReportSent and MarkReportSent are not used by PhotoService.
+func (m *userServiceRepoMock) IsReportSent(_ context.Context, _ string, _ string) (bool, error) {
+	return false, nil
+}
+
+func (m *userServiceRepoMock) MarkReportSent(_ context.Context, _ string, _ string) error {
+	return nil
+}
+
+// GetApprovedTgIDByRole is not used by PhotoService.
+func (m *userServiceRepoMock) GetApprovedTgIDByRole(
+	_ context.Context,
+	_ string,
+) ([]int64, error) {
+	return nil, nil
+}
+
 // MonthlyReportByPeriod is not used by PhotoService; the report service has its own store.
 func (m *userServiceRepoMock) MonthlyReportByPeriod(
 	_ context.Context,

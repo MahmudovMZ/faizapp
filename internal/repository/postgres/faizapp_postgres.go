@@ -32,6 +32,11 @@ type Repository interface {
 	MarkRegistrationLinkSent(ctx context.Context, tgID int64) (bool, error)
 	PhotoReportByPeriod(ctx context.Context, startDate time.Time, endDate time.Time) ([]models.ReportRow, error)
 	MonthlyReportByPeriod(ctx context.Context, startDate time.Time, endDate time.Time) ([]models.ReportRow, error)
+	GetApprovedTgIDByRole(ctx context.Context, role string) ([]int64, error)
+	IsReportSent(ctx context.Context, day string, kind string) (bool, error)
+	MarkReportSent(ctx context.Context, day string, kind string) error
+	IsPhotoQueueEmpty(ctx context.Context) (bool, error)
+	GetDispatcherCandidates(ctx context.Context) ([]models.User, error)
 }
 
 type FaizAppRepo struct {
@@ -401,4 +406,90 @@ func (r *FaizAppRepo) MarkRegistrationLinkSent(ctx context.Context, tgID int64) 
 	}
 
 	return tag.RowsAffected() == 1, nil
+}
+
+func (r *FaizAppRepo) GetApprovedTgIDByRole(ctx context.Context, role string) ([]int64, error) {
+	log.Println("[REPOSITORY] querying users by role")
+	var tgIDs []int64
+	query := `SELECT tg_id FROM users WHERE role = $1 AND status = 'approved';`
+
+	rows, err := r.Pool.Query(ctx, query, role)
+	if err != nil {
+		return nil, fmt.Errorf("get approved tg ID by role: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var tgID int64
+		if err := rows.Scan(&tgID); err != nil {
+			return nil, fmt.Errorf("get approved tg ID by role: %w", err)
+		}
+		tgIDs = append(tgIDs, tgID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return tgIDs, nil
+}
+func (r *FaizAppRepo) IsReportSent(ctx context.Context, day string, kind string) (bool, error) {
+	log.Println("[REPOSITORY] checking for sent report")
+	query := `SELECT EXISTS (SELECT 1 FROM sent_reports WHERE report_date = $1::date AND kind = $2)`
+
+	var exists bool
+
+	err := r.Pool.QueryRow(ctx, query, day, kind).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("check sent report: %w", err)
+	}
+	return exists, nil
+}
+
+func (r *FaizAppRepo) MarkReportSent(ctx context.Context, day string, kind string) error {
+	log.Println("[REPOSITORY] marking report sent")
+
+	query := `INSERT INTO sent_reports (report_date, kind) VALUES ($1::date, $2) ON CONFLICT DO NOTHING;`
+
+	_, err := r.Pool.Exec(ctx, query, day, kind)
+	if err != nil {
+		return fmt.Errorf("mark report sent: %w", err)
+	}
+
+	return nil
+}
+func (r *FaizAppRepo) IsPhotoQueueEmpty(ctx context.Context) (bool, error) {
+	log.Println("[REPOSITORY] checking the queue length")
+	var queue int
+	query := `SELECT COUNT(*) FROM photo_jobs WHERE status IN ('pending', 'processing');`
+
+	err := r.Pool.QueryRow(ctx, query).Scan(&queue)
+	if err != nil {
+		return false, fmt.Errorf("check queue length: %w", err)
+	}
+
+	return queue == 0, nil
+}
+
+func (r *FaizAppRepo) GetDispatcherCandidates(ctx context.Context) ([]models.User, error) {
+	log.Println("[REPOSITORY] getting dispatcher candidates")
+	var users []models.User
+
+	query := `SELECT full_name, role, status FROM users WHERE role ILIKE '%Диспетчер%'`
+
+	rows, err := r.Pool.Query(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("get users by dispatcher: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var user models.User
+		if err := rows.Scan(&user.FullName, &user.Role, &user.Status); err != nil {
+			return nil, fmt.Errorf("get users by dispatcher: %w", err)
+		}
+		users = append(users, user)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return users, nil
 }
