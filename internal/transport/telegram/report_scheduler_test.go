@@ -444,3 +444,23 @@ func TestSendReportMarkedWhenOneOfTwoGotIt(t *testing.T) {
 		t.Fatal("the month report is not marked although analytics got it")
 	}
 }
+
+func TestRunStopsWhenContextIsCancelled(t *testing.T) {
+	store := &fakeSchedulerStore{receivers: bothDispatchers(), queueEmpty: true}
+	scheduler, _ := newTestScheduler(store)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // the bot is already shutting down
+
+	done := make(chan struct{})
+	go func() {
+		scheduler.Run(ctx)
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not return after the context was cancelled")
+	}
+}

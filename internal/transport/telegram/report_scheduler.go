@@ -229,3 +229,23 @@ func (s *ReportScheduler) sendLong(tgId int64, text string) error {
 
 	return nil
 }
+
+func (s *ReportScheduler) Run(ctx context.Context) {
+	ctx1, cancel1 := context.WithTimeout(ctx, time.Minute)
+	s.check(ctx1, time.Now())
+	cancel1()
+	ticker := time.NewTicker(1 * time.Minute)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ticker.C:
+			ctx2, cancel2 := context.WithTimeout(ctx, time.Minute)
+			s.check(ctx2, time.Now())
+			cancel2()
+		case <-ctx.Done():
+			return
+		}
+	}
+
+}
