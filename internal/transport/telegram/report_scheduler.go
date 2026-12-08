@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"strings"
 	"time"
@@ -20,14 +21,18 @@ type ReportSchedulerStore interface {
 	IsPhotoQueueEmpty(ctx context.Context) (bool, error)
 }
 
+type MessageSender interface {
+	Send(tgbotapi.Chattable) (tgbotapi.Message, error)
+}
+
 type ReportScheduler struct {
-	bot     *tgbotapi.BotAPI
+	bot     MessageSender
 	reports *service.ReportService
 	store   ReportSchedulerStore
 	adminID int64
 }
 
-func NewReportScheduler(bot *tgbotapi.BotAPI, reports *service.ReportService, store ReportSchedulerStore, adminID int64) *ReportScheduler {
+func NewReportScheduler(bot MessageSender, reports *service.ReportService, store ReportSchedulerStore, adminID int64) *ReportScheduler {
 	return &ReportScheduler{
 		bot:     bot,
 		reports: reports,
@@ -120,4 +125,16 @@ func (s *ReportScheduler) check(ctx context.Context, now time.Time) {
 
 func (s *ReportScheduler) sendReport(ctx context.Context, report scheduleReport, due time.Time, dayKey string, missed bool) {
 
+}
+
+func (s *ReportScheduler) sendLong(tgId int64, text string) error {
+	parts := splitMessage(text, 4000)
+	for _, part := range parts {
+		_, err := s.bot.Send(tgbotapi.NewMessage(tgId, part))
+		if err != nil {
+			return fmt.Errorf("[REPORTS] sendLong: %w", err)
+		}
+	}
+
+	return nil
 }
