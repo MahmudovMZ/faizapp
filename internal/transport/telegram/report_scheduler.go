@@ -2,7 +2,9 @@ package telegram
 
 import (
 	"context"
+	"log"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/MahmudovMZ/faizapp/internal/models"
@@ -70,4 +72,52 @@ func splitMessage(text string, limit int) []string {
 	}
 
 	return parts
+}
+
+func (s *ReportScheduler) check(ctx context.Context, now time.Time) {
+	inDushanbe := now.In(service.DushanbeTimeZone)
+	y, m, d := inDushanbe.Date()
+	today := time.Date(y, m, d, 0, 0, 0, 0, service.DushanbeTimeZone)
+	yesterday := today.AddDate(0, 0, -1)
+
+	for _, day := range []time.Time{yesterday, today} {
+		if day.Weekday() == time.Sunday {
+			continue
+		}
+
+		dayKey := day.Format("2006-01-02")
+
+		for _, report := range schedule {
+			dy, dm, dd := day.Date()
+			due := time.Date(dy, dm, dd, report.hour, report.minute, 0, 0, service.DushanbeTimeZone)
+
+			if now.Before(due) {
+				continue
+			}
+
+			sent, err := s.store.IsReportSent(ctx, dayKey, report.kind)
+			if err != nil {
+				log.Printf("[REPORTS] check %s %s: %v", report.kind, dayKey, err)
+				continue
+			}
+			if sent {
+				continue
+			}
+
+			late := now.After(due.Add(2 * time.Minute))
+			if late {
+				empty, err := s.store.IsPhotoQueueEmpty(ctx)
+				if err != nil || !empty {
+					continue
+				}
+			}
+
+			missed := !day.Equal(today)
+			s.sendReport(ctx, report, due, dayKey, missed)
+		}
+	}
+}
+
+func (s *ReportScheduler) sendReport(ctx context.Context, report scheduleReport, due time.Time, dayKey string, missed bool) {
+
 }
