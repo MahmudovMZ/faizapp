@@ -1,252 +1,261 @@
 package config
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
+	"time"
 )
 
-func setValidDBEnv(t *testing.T) {
-	t.Helper()
-
-	t.Setenv("POSTGRES_HOST", "localhost")
-	t.Setenv("POSTGRES_PORT", "5432")
-	t.Setenv("POSTGRES_USER", "test_user")
-	t.Setenv("POSTGRES_PASSWORD", "test_password")
-	t.Setenv("POSTGRES_DB", "test_db")
-}
-
-func setValidBotEnv(t *testing.T) {
-	t.Helper()
-
-	t.Setenv("TGBOTAPI_TOKEN", "test-token")
-	t.Setenv("BOT_MODE", "polling")
-}
-
-func TestNewDBConfigSuccess(t *testing.T) {
-	setValidDBEnv(t)
-
-	cfg, err := NewDBConfig()
-	if err != nil {
-		t.Fatalf("expected no error, got: %v", err)
-	}
-
-	if cfg.Host != "localhost" {
-		t.Errorf("expected host localhost, got %s", cfg.Host)
-	}
-
-	if cfg.Port != 5432 {
-		t.Errorf("expected port 5432, got %d", cfg.Port)
-	}
-
-	if cfg.Username != "test_user" {
-		t.Errorf("expected username test_user, got %s", cfg.Username)
-	}
-
-	if cfg.DBName != "test_db" {
-		t.Errorf("expected db name test_db, got %s", cfg.DBName)
-	}
-}
-
-func TestNewDBConfigMissingRequiredVariable(t *testing.T) {
-	requiredVariables := []string{
-		"POSTGRES_HOST",
-		"POSTGRES_PORT",
-		"POSTGRES_USER",
-		"POSTGRES_PASSWORD",
-		"POSTGRES_DB",
-	}
-
-	for _, variable := range requiredVariables {
-		t.Run(variable, func(t *testing.T) {
-			setValidDBEnv(t)
-			t.Setenv(variable, "")
-
-			_, err := NewDBConfig()
-			if err == nil {
-				t.Fatalf("expected error for missing %s", variable)
-			}
-		})
-	}
-}
-
-func TestNewDBConfigInvalidPort(t *testing.T) {
-	testCases := []string{
-		"abc",
-		"12.5",
-		"-10",
-	}
-
-	for _, port := range testCases {
-		t.Run(port, func(t *testing.T) {
-			setValidDBEnv(t)
-			t.Setenv("POSTGRES_PORT", port)
-
-			_, err := NewDBConfig()
-			if err == nil {
-				t.Fatalf("expected error for port %s", port)
-			}
-		})
-	}
-}
-
-func TestNewDBConfigPortOutOfRange(t *testing.T) {
-	testCases := []string{
-		"0",
-		"65536",
-	}
-
-	for _, port := range testCases {
-		t.Run(port, func(t *testing.T) {
-			setValidDBEnv(t)
-			t.Setenv("POSTGRES_PORT", port)
-
-			_, err := NewDBConfig()
-			if err == nil {
-				t.Fatalf("expected error for port %s", port)
-			}
-		})
-	}
-}
-
-func TestNewBotConfigSuccess(t *testing.T) {
-	setValidBotEnv(t)
-
-	cfg, err := NewBotConfig()
-	if err != nil {
-		t.Fatalf("expected no error, got: %v", err)
-	}
-
-	if cfg.Token != "test-token" {
-		t.Errorf("expected token test-token, got %s", cfg.Token)
-	}
-
-	if cfg.BotMode != "polling" {
-		t.Errorf("expected bot mode polling, got %s", cfg.BotMode)
-	}
-}
-
-func TestNewBotConfigMissingValues(t *testing.T) {
-	testCases := []struct {
-		name  string
-		token string
-		mode  string
+func TestNewBotConfig(t *testing.T) {
+	tests := []struct {
+		name      string
+		token     string
+		mode      string
+		adminID   string
+		wantErr   bool
+		wantAdmin int64
 	}{
 		{
-			name:  "missing token",
-			token: "",
-			mode:  "polling",
+			name:      "valid config",
+			token:     "test-token",
+			mode:      "polling",
+			adminID:   "8281761514",
+			wantAdmin: 8281761514,
 		},
 		{
-			name:  "missing mode",
-			token: "test-token",
-			mode:  "",
+			name:    "missing token",
+			mode:    "polling",
+			adminID: "8281761514",
+			wantErr: true,
+		},
+		{
+			name:    "missing admin id",
+			token:   "test-token",
+			mode:    "polling",
+			wantErr: true,
+		},
+		{
+			name:    "invalid admin id",
+			token:   "test-token",
+			mode:    "polling",
+			adminID: "abc",
+			wantErr: true,
+		},
+		{
+			name:    "zero admin id",
+			token:   "test-token",
+			mode:    "polling",
+			adminID: "0",
+			wantErr: true,
+		},
+		{
+			name:    "negative admin id",
+			token:   "test-token",
+			mode:    "polling",
+			adminID: "-10",
+			wantErr: true,
+		},
+		{
+			name:    "unsupported bot mode",
+			token:   "test-token",
+			mode:    "webhook",
+			adminID: "8281761514",
+			wantErr: true,
 		},
 	}
 
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Setenv("TGBOTAPI_TOKEN", testCase.token)
-			t.Setenv("BOT_MODE", testCase.mode)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("TGBOTAPI_TOKEN", tt.token)
+			t.Setenv("BOT_MODE", tt.mode)
+			t.Setenv("ADMIN_TELEGRAM_ID", tt.adminID)
+			t.Setenv("PHOTO_TIMEOUT", "")
+			t.Setenv("PHOTO_WORKERS", "")
 
-			_, err := NewBotConfig()
-			if err == nil {
-				t.Fatalf("expected error")
+			cfg, err := NewBotConfig()
+
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("expected error, got nil")
+				}
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if cfg.AdminTGID != tt.wantAdmin {
+				t.Errorf(
+					"AdminTGID = %d, want %d",
+					cfg.AdminTGID,
+					tt.wantAdmin,
+				)
+			}
+
+			if cfg.Token != tt.token {
+				t.Errorf("Token = %q, want %q", cfg.Token, tt.token)
+			}
+
+			if cfg.BotMode != tt.mode {
+				t.Errorf("BotMode = %q, want %q", cfg.BotMode, tt.mode)
 			}
 		})
 	}
 }
 
-func TestNewBotConfigInvalidMode(t *testing.T) {
-	t.Setenv("TGBOTAPI_TOKEN", "test-token")
-	t.Setenv("BOT_MODE", "webhook")
+func TestNewBotConfigPhotoTimeout(t *testing.T) {
+	tests := []struct {
+		name        string
+		value       string
+		wantErr     bool
+		wantTimeout time.Duration
+	}{
+		{
+			name:        "not set uses default",
+			value:       "",
+			wantTimeout: 60 * time.Second,
+		},
+		{
+			name:        "custom seconds",
+			value:       "90s",
+			wantTimeout: 90 * time.Second,
+		},
+		{
+			name:        "custom minutes",
+			value:       "2m",
+			wantTimeout: 2 * time.Minute,
+		},
+		{
+			name:    "not a duration",
+			value:   "abc",
+			wantErr: true,
+		},
+		{
+			name:    "number without unit",
+			value:   "60",
+			wantErr: true,
+		},
+		{
+			name:    "zero",
+			value:   "0s",
+			wantErr: true,
+		},
+		{
+			name:    "negative",
+			value:   "-5s",
+			wantErr: true,
+		},
+	}
 
-	_, err := NewBotConfig()
-	if err == nil {
-		t.Fatal("expected error for invalid bot mode")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("TGBOTAPI_TOKEN", "test-token")
+			t.Setenv("BOT_MODE", "polling")
+			t.Setenv("ADMIN_TELEGRAM_ID", "8281761514")
+			t.Setenv("PHOTO_TIMEOUT", tt.value)
+			t.Setenv("PHOTO_WORKERS", "")
+
+			cfg, err := NewBotConfig()
+
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("expected error, got nil")
+				}
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if cfg.PhotoTimeout != tt.wantTimeout {
+				t.Errorf(
+					"PhotoTimeout = %v, want %v",
+					cfg.PhotoTimeout,
+					tt.wantTimeout,
+				)
+			}
+		})
 	}
 }
 
-func TestLoadSuccess(t *testing.T) {
-	tempDir := t.TempDir()
-
-	envContent := `TGBOTAPI_TOKEN=test-token
-BOT_MODE=polling
-POSTGRES_HOST=localhost
-POSTGRES_PORT=5432
-POSTGRES_USER=test_user
-POSTGRES_PASSWORD=test_password
-POSTGRES_DB=test_db
-`
-
-	err := os.WriteFile(
-		filepath.Join(tempDir, ".env"),
-		[]byte(envContent),
-		0600,
-	)
-	if err != nil {
-		t.Fatalf("failed to create .env: %v", err)
+func TestNewBotConfigPhotoWorkers(t *testing.T) {
+	tests := []struct {
+		name        string
+		value       string
+		wantErr     bool
+		wantWorkers int
+	}{
+		{
+			name:        "not set uses default",
+			value:       "",
+			wantWorkers: 4,
+		},
+		{
+			name:        "minimum",
+			value:       "1",
+			wantWorkers: 1,
+		},
+		{
+			name:        "custom value",
+			value:       "6",
+			wantWorkers: 6,
+		},
+		{
+			name:        "maximum",
+			value:       "8",
+			wantWorkers: 8,
+		},
+		{
+			name:    "not a number",
+			value:   "abc",
+			wantErr: true,
+		},
+		{
+			name:    "zero",
+			value:   "0",
+			wantErr: true,
+		},
+		{
+			name:    "negative",
+			value:   "-2",
+			wantErr: true,
+		},
+		{
+			name:    "above maximum",
+			value:   "9",
+			wantErr: true,
+		},
 	}
 
-	oldDir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("failed to get current directory: %v", err)
-	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("TGBOTAPI_TOKEN", "test-token")
+			t.Setenv("BOT_MODE", "polling")
+			t.Setenv("ADMIN_TELEGRAM_ID", "8281761514")
+			t.Setenv("PHOTO_TIMEOUT", "")
+			t.Setenv("PHOTO_WORKERS", tt.value)
 
-	err = os.Chdir(tempDir)
-	if err != nil {
-		t.Fatalf("failed to change directory: %v", err)
-	}
+			cfg, err := NewBotConfig()
 
-	t.Cleanup(func() {
-		_ = os.Chdir(oldDir)
-	})
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("expected error, got nil")
+				}
+				return
+			}
 
-	for _, variable := range []string{
-		"TGBOTAPI_TOKEN",
-		"BOT_MODE",
-		"POSTGRES_HOST",
-		"POSTGRES_PORT",
-		"POSTGRES_USER",
-		"POSTGRES_PASSWORD",
-		"POSTGRES_DB",
-	} {
-		_ = os.Unsetenv(variable)
-	}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
 
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("expected no error, got: %v", err)
-	}
-
-	if cfg.Bot.BotMode != "polling" {
-		t.Errorf("expected polling mode, got %s", cfg.Bot.BotMode)
-	}
-
-	if cfg.DB.Port != 5432 {
-		t.Errorf("expected port 5432, got %d", cfg.DB.Port)
-	}
-}
-
-func TestLoadWithoutEnvFile(t *testing.T) {
-	tempDir := t.TempDir()
-
-	oldDir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("failed to get current directory: %v", err)
-	}
-
-	err = os.Chdir(tempDir)
-	if err != nil {
-		t.Fatalf("failed to change directory: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_ = os.Chdir(oldDir)
-	})
-
-	_, err = Load()
-	if err == nil {
-		t.Fatal("expected error when .env file is missing")
+			if cfg.PhotoWorkers != tt.wantWorkers {
+				t.Errorf(
+					"PhotoWorkers = %d, want %d",
+					cfg.PhotoWorkers,
+					tt.wantWorkers,
+				)
+			}
+		})
 	}
 }

@@ -1,524 +1,440 @@
+# FaizApp
+
 <p align="center">
-  <img src="docs/assets/faizapp-logo-dark.png" alt="FaizApp Logo" width="180">
+  <img src="docs/assets/faizapp-logo-dark.png" alt="FaizApp logo" width="180">
 </p>
 
-<h1 align="center">FaizApp</h1>
+<p align="center"><strong>Telegram-based field operations platform</strong></p>
+<p align="center">Registration · Photo reports · Team control · Operational statistics</p>
 
 <p align="center">
-  Digital platform for managing, controlling, and analyzing field operations.
-</p>
-
-<p align="center">
-  <strong>Telegram-based field operations management system</strong>
+  <img src="https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white" alt="Go">
+  <img src="https://img.shields.io/badge/PostgreSQL-ready-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL">
+  <img src="https://img.shields.io/badge/Telegram-bot-26A5E4?logo=telegram&logoColor=white" alt="Telegram">
+  <img src="https://img.shields.io/badge/status-active%20development-F2C94C" alt="Active development">
 </p>
 
 ---
 
-## Overview
+## What is FaizApp?
 
-**FaizApp** is an internal digital platform designed to manage, monitor, and analyze the daily field operations of sales representatives and merchandisers.
+FaizApp is an internal platform for managing the daily work of sales representatives, merchandisers, supervisors, dispatchers, and management teams.
 
-The system is being developed around real operational workflows within a distribution company. Its primary purpose is to reduce manual administrative work and provide a structured, auditable workflow for field reporting, merchandising control, plan tracking, comments, and operational statistics.
+The first version is intentionally focused: Telegram is the user interface, PostgreSQL is the source of truth, and human dispatchers remain responsible for visual decisions that require business judgment.
 
-The initial product is implemented as a **Telegram bot**. The architecture is intentionally designed so that the system can evolve into a broader platform with a web interface, analytical dashboards, trade-point auditing, planogram management, and AI-assisted photo analysis.
+> **Automate counting and routine work. Keep important decisions auditable and human-controlled.**
 
-### Core Principle
+## Product at a glance
 
-> **Automate counting and routine operations, but keep human judgment where visual assessment or business judgment is required.**
-
----
-
-## Product Objectives
-
-FaizApp is intended to:
-
-- Automate field-work reporting.
-- Automate counting of completed merchandising activities.
-- Track individual employee plans and actual performance.
-- Record violations, comments, and rejected submissions.
-- Prevent duplicate processing of the same photographs.
-- Send automated reminders and operational notifications.
-- Generate daily and monthly performance statistics.
-- Reduce manual dispatcher workload.
-- Gradually transition from fully manual verification to assisted and automated analysis.
-
----
-
-## Current Product Scope
-
-### Stage 1 — Pilot Telegram Bot
-
-The initial implementation targets a single Telegram group containing:
-
-- Sales representatives / merchandisers.
-- Dispatchers.
-- Management.
-
-At this stage, the bot **does not independently determine whether merchandising quality is acceptable**.
-
-The dispatcher remains responsible for visual review of submitted photographs and explicitly provides the verification result to the system.
-
-### Verification Results
-
-Each submitted work item can receive one of three outcomes:
-
-| Status | Meaning |
+| Area | Current state |
 |---|---|
-| `ACCEPTED` | Work is accepted and counted. |
-| `ACCEPTED_WITH_COMMENT` | Work is accepted and counted, but a comment is recorded. |
-| `REJECTED` | Work is not counted and is recorded as rejected. |
+| Telegram polling and commands | ✅ Implemented |
+| Environment configuration | ✅ Implemented |
+| PostgreSQL and migrations | ✅ Implemented |
+| User registration and approval | ✅ Implemented |
+| Roles, work groups, territories | ✅ Implemented |
+| Supervisor assignment | ✅ Implemented |
+| Telegram photo intake | ✅ Implemented |
+| SHA-256 photo hashing and exact-duplicate rejection | ✅ Implemented |
+| Photos from unregistered senders | ✅ Implemented |
+| Photo counting for sales representatives and supervisors | ✅ Implemented |
+| Parallel photo workers and photo timeout | ✅ Implemented |
+| Telegram album id stored (metadata only) | ✅ Implemented |
+| Durable photo queue and retries | ✅ Implemented |
+| Merch accounting (photos ÷ photos per merch of the brand) | ✅ Implemented |
+| Scheduled reports at 12:30 and 16:00, month-to-date merch | ✅ Implemented |
+| Dispatcher verification | ⬜ Planned |
+| Plans, reminders, reports on request | ⬜ Planned |
+| VPS deployment and backups | ⬜ Planned |
 
-Business rules:
-
-- Accepted work contributes to employee performance.
-- Accepted work with a comment contributes to performance and increments the comment counter.
-- Rejected work does not contribute to completed work.
-- Rejected work increments rejection/comment statistics.
-- Rejected submissions should generate a notification for the corresponding employee explaining the reason for the discrepancy.
-
----
-
-## Photo Reporting
-
-At the initial stage, photograph verification is performed by a human dispatcher.
-
-FaizApp is responsible for the technical workflow around submitted media:
-
-1. Receive photographs from Telegram.
-2. Identify the sender.
-3. Store required photo metadata.
-4. Detect potential duplicate submissions.
-5. Associate photographs with a work/reporting event.
-6. Store the dispatcher's verification result.
-7. Store comments and rejection information.
-8. Include verified results in operational statistics.
-
-### Duplicate Detection
-
-The planned duplicate-detection mechanism uses:
-
-- SHA-256 hash of the file.
-- Available image metadata.
-- EXIF capture date/time when available.
-
-GPS and geolocation are **not part of the initial implementation**.
-
-Missing EXIF metadata must **not** be treated as proof that a photograph is old, duplicated, or invalid.
-
----
-
-## Users and Roles
-
-FaizApp uses a role-based access model.
-
-### Sales Representative / Merchandiser
-
-A field employee can:
-
-- Complete registration through Telegram.
-- Submit photo reports.
-- Receive verification results.
-- Receive notifications and reminders.
-- View relevant personal performance information.
-
-### Dispatcher
-
-A dispatcher has extended permissions to:
-
-- Review submitted work.
-- Accept or reject submissions.
-- Add comments.
-- Correct or confirm results.
-- View operational statistics.
-- Execute administrative commands.
-
-### Management
-
-Management consumes operational statistics and reports. During the early stages, some management reporting may continue to rely on Excel-based workflows.
-
-Administrative operations must not be available to ordinary users.
-
----
-
-## Registration
-
-User registration is performed through Telegram.
-
-The planned registration flow uses the user's Telegram contact to associate the Telegram identity with an internal employee record.
-
-The system stores the required user information in PostgreSQL and maintains the relationship between:
+## Current workflow
 
 ```text
-Telegram User
-      ↓
-Internal Employee
+Telegram user
+     │
+     ▼
+Telegram Bot API
+     │
+     ▼
+Long polling (main loop)
+     │
+     ├── text, commands, buttons ──► handled in order
+     │
+     └── photos ──► photo_jobs table ──► PHOTO_WORKERS goroutines
+                                              │
+Telegram transport ◄─────────────────────────┘
+     ▲
+     └── report scheduler (once a minute): 12:30 / 16:00 reports ──► dispatchers
+     │
+     ├── Registration and approval
+     ├── Role and group assignment
+     └── Photo reception
+             │
+             ▼
+        Service layer
+             │
+             ▼
+       PostgreSQL repository
 ```
 
-The exact registration workflow and required employee attributes will be implemented as part of the database and user-management stages.
+## What works today
 
----
+### Registration and approval
 
-## Plans and Performance
+Users register through Telegram by providing their full name and sharing their own Telegram contact. The application stores the request as pending and sends an approval workflow to the administrator.
 
-Each sales representative has an individual work plan.
+```text
+/start → Registration → Full name → Phone number → Admin decision
+                                                    │
+                                    ┌───────────────┴───────────────┐
+                                    ▼                               ▼
+                                  Approve                         Reject
+```
 
-A plan may contain:
+### Roles and operational structure
 
-- Daily target.
-- Monthly target.
+The current role catalog contains:
 
-A team leader's team-level plan is calculated as the sum of the plans assigned to their sales representatives.
+- Sales Representative / Merchandiser;
+- Supervisor;
+- Dispatcher - Merchandising (receives the 12:30 and 16:00 reports);
+- Dispatcher - Analytics (receives the month-to-date merch report);
+- Commercial Director;
+- Senior Supervisor.
 
-A separate personal plan for the team leader is not required during the initial stage.
+The **Senior Supervisor** role is already present as a structural role. Its special permissions will be implemented later together with the access-control layer.
 
-The system is expected to compare planned and actual performance and use the resulting data for reminders and reporting.
+Role names are defined once as constants in `internal/models` (`RoleSalesRep`, `RoleSupervisor`, …) and used everywhere instead of string literals.
 
----
+### Work groups
 
-## Automated Operational Checks
+```text
+Horeca 1
+├── Horeca 1
+└── Horeca 2
 
-FaizApp is designed to execute scheduled checks during the working day.
+Horeca 2
+├── Horeca 3
+└── Horeca 4
 
-The initial planned schedule is:
+SM 1
+├── SM 2
+├── SM 3
+├── SM 5
+└── SM 6
 
-| Time | Operation |
+SM 2
+├── SM 1
+└── SM 4
+```
+
+Supervisors can be assigned to a work group. Sales representatives follow the configured assignment flow for their work group, territory, and SR code.
+
+### Photo intake
+
+For every received photo the system:
+
+1. stores a job in the `photo_jobs` table (sender, message ID, caption, Telegram `file_id`); the photo itself is not downloaded yet;
+2. a free worker takes the job from the table;
+3. downloads the highest-resolution photo variant (within `PHOTO_TIMEOUT`);
+4. calculates a SHA-256 hash;
+5. saves the photo record to PostgreSQL;
+6. rejects exact byte duplicates through a unique index on the hash;
+7. marks the job as done, or schedules a retry on error;
+8. stores the Telegram album id (`media_group_id`, `NULL` for a single photo) as metadata.
+
+```text
+Telegram photo → photo_jobs → worker → Download → SHA-256 → PostgreSQL
+```
+
+**Unregistered senders.** A photo from a Telegram user who is not in the database is not dropped. The sender is created as a `pending` user (name taken from Telegram), the photo is saved, and the bot replies to the photo with a mention and a link `t.me/<bot>?start=registration`. The link is sent exactly once per person, also when the first photo is a duplicate: `users.registration_link_sent_at` is set by a single `UPDATE`, and only the worker that changed the row sends the link. Opening the link starts registration right away; the entered name and phone overwrite the pending record, and the administrator receives the usual approval request.
+
+**Which photos are counted.** Every photo is stored, but only users with the **Sales Representative** or **Supervisor** role are counted. Other roles and pending users without a role just send photos. Photos sent before a role was assigned are counted once the role is set, because counting uses the user's current role.
+
+**Replies.** A normal photo gets no reply; the result is written to the log. The bot replies to the photo only on a duplicate, a new sender (registration link) or when the job could not be stored.
+
+**Durable queue.** Every photo becomes a row in `photo_jobs` before any processing, so it survives a bot restart. Statuses: `pending` → `processing` → `done`, or `dead` after 5 failed attempts. A worker locks the job for `PHOTO_TIMEOUT × 2`; if the bot stops in the middle, the lock expires and another worker takes the job again after the restart. A failed attempt is retried after 15 seconds, and the error text is kept in `last_error`. A duplicate photo finishes the job as `done`, because retrying will not change the answer.
+
+**Concurrency.** Photos are processed by `PHOTO_WORKERS` goroutines (default 4), so a slow download does not block buttons, commands or registration. Two workers never take the same job (`FOR UPDATE SKIP LOCKED`). Replies to photos can therefore arrive out of order.
+
+The caption is stored for future analysis. It is not interpreted yet.
+
+### Reports
+
+The bot sends reports to dispatchers by itself, in Dushanbe time (UTC+5), except on Sundays:
+
+| Time | Messages | Receivers |
+|---|---|---|
+| 12:30 | who has not sent photos; who was late (first photo after the territory's late time + 10 minutes) | Dispatcher - Merchandising |
+| 16:00 | who has not sent photos; totals for every SR code (photos, merch) | Dispatcher - Merchandising |
+| 16:00 | merch per SR code from the 1st of the month | both dispatcher roles |
+
+- **Merch** = photos ÷ photos per merch of the code's brand, rounded half up per day; the month figure is the sum of the days.
+- Totals are not stored; every report is counted from `photos`.
+- Each sent report is recorded in `sent_reports`, so it goes out once even after a restart. If the bot was off, the missed report of the day before is sent at start with «Пропущенный отчёт за ДД.ММ», after the photo queue is empty.
+- With no approved receiver, the report goes to the admin with the list of users whose role contains «Диспетчер».
+
+Details: the [Reports](https://github.com/MahmudovMZ/faizapp/wiki/Reports) wiki page.
+
+## Photo verification roadmap
+
+Already done: parallel workers, photo timeout, exact duplicates by SHA-256, album id stored, durable photo queue with retries, replies only on anomalies, registration link sent once. The next photo capabilities are planned in this order:
+
+1. later evaluate visually similar images with perceptual hashing;
+2. send possible duplicates to the dispatcher for a decision;
+3. store the verification result and notify the employee.
+
+**Merch counting** (implemented): merch = number of photos ÷ photos per merch of the brand, rounded half up per day. Albums are **not** used to form before/after pairs: on a weak mobile connection one or more photos of an album may never finish uploading, so an album is not a reliable unit.
+
+Note: Telegram strips EXIF metadata from compressed photos, so the shooting date is only available when a photo is sent as a file.
+
+Planned dispatcher decisions:
+
+| Result | Meaning |
 |---|---|
-| 10:30 | Performance check |
-| 12:00 | Performance check |
-| 15:00 | Performance check |
-| 16:00 | End-of-day summary |
+| `ACCEPTED` | The submission is accepted and counted. |
+| `ACCEPTED_WITH_COMMENT` | The submission is counted and a comment is recorded. |
+| `REJECTED` | The submission is not counted and the reason is recorded. |
 
-During the working day, the bot evaluates plan completion and sends reminders when required.
-
-At 16:00, the system generates the daily operational summary.
-
-The scheduling implementation is a planned capability and is not part of the minimal bot runtime yet.
-
----
-
-## Daily Reporting
-
-The dispatcher-facing daily report is expected to contain:
-
-- Completed merchandising activities.
-- Employee-level performance.
-- Plan completion.
-- Late or insufficient performance.
-- Number of comments.
-- Number of rejected submissions.
-
-Management reporting will additionally provide structured data that can be used to produce Excel reports.
-
-During the early implementation stages, part of the final reporting workflow may remain manual.
-
----
-
-## Monthly Statistics
-
-FaizApp is planned to provide monthly performance statistics including:
-
-- Plan completion.
-- Plan underperformance.
-- Highest-performing employees.
-- Lowest-performing employees.
-- Number of completed activities.
-- Number of rejected submissions.
-- Number of comments.
-
-The exact KPI definitions and reporting rules will be formalized as the business logic is implemented.
-
----
+Automated duplicate detection will assist the dispatcher; it will not silently replace business judgment.
 
 ## Architecture
 
-FaizApp is being developed in **Go** using a modular monolithic architecture.
+FaizApp is a modular monolith. The codebase is small by design and grows only when the next business capability requires it.
 
 ```text
 faizapp/
-├── cmd/
-│   └── bot/
-│       └── main.go
-│
+├── cmd/bot/                         # Application entry point
 ├── internal/
-│   ├── app/
-│   │   └── app.go
-│   │
-│   ├── config/
-│   │   └── config.go
-│   │
-│   ├── domain/
-│   │   ├── user.go
-│   │   ├── plan.go
-│   │   ├── merch.go
-│   │   ├── photo.go
-│   │   └── comment.go
-│   │
-│   ├── service/
-│   │   └── bot_service.go
-│   │
-│   ├── repository/
-│   │   └── postgres/
-│   │
-│   ├── transport/
-│   │   └── telegram/
-│   │       └── handlers.go
-│   │
-│   └── middleware/
-│       └── middleware.go
-│
-├── migrations/
-│
-├── config/
-│   └── .env.example
-│
+│   ├── app/                         # Composition and startup
+│   ├── config/                      # Environment loading and validation
+│   ├── Database/                    # Connection pool and migrations
+│   ├── models/                      # Domain models, roles and Telegram menus
+│   ├── polling/                     # Update delivery and photo workers
+│   ├── repository/postgres/         # PostgreSQL access
+│   ├── service/                     # Business logic
+│   ├── transport/telegram/          # Telegram handlers and state
+│   └── middleware/                  # Cross-cutting checks
+├── migrations/                      # Versioned database changes
+├── docs/                            # Project documentation
+├── .env.example                     # Safe configuration template
 ├── go.mod
-├── go.sum
-├── .gitignore
 └── README.md
 ```
 
-### Component Responsibilities
+### Dependency direction
 
-| Component | Responsibility |
-|---|---|
-| `cmd` | Application entry point. |
-| `app` | Application composition and startup. |
-| `config` | Environment loading, configuration construction, and validation. |
-| `domain` | Core business entities and domain models. |
-| `service` | Application and business logic. |
-| `repository` | Persistence and PostgreSQL access. |
-| `transport/telegram` | Telegram-specific handlers and transport logic. |
-| `middleware` | Cross-cutting checks before update processing. |
-| `migrations` | Version-controlled database schema changes. |
+```text
+cmd → app → polling / transport
+             │
+             ▼
+          services
+             │
+             ▼
+        repositories
+             │
+             ▼
+         PostgreSQL
+```
 
----
+Telegram-specific behavior stays in the transport layer. Reusable business rules belong in services. SQL and persistence details stay in repositories.
 
 ## Configuration
 
-Runtime configuration is supplied through environment variables.
+Runtime configuration is loaded from environment variables:
 
-Sensitive configuration must remain outside version control.
-
-Example:
-
-```text
+```env
 TGBOTAPI_TOKEN=
-BOT_MODE=
+BOT_MODE=polling
+ADMIN_TELEGRAM_ID=
 
 POSTGRES_HOST=
 POSTGRES_PORT=
 POSTGRES_USER=
 POSTGRES_PASSWORD=
 POSTGRES_DB=
+
+# optional
+PHOTO_TIMEOUT=60s
+PHOTO_WORKERS=4
 ```
 
-The repository contains an example configuration file, while the real `.env` file must remain local and ignored by Git.
+| Variable | Required | Meaning |
+|---|---|---|
+| `TGBOTAPI_TOKEN` | yes | Telegram bot token |
+| `BOT_MODE` | yes | only `polling` is supported |
+| `ADMIN_TELEGRAM_ID` | yes | Telegram ID that receives registration requests |
+| `POSTGRES_*` | yes | PostgreSQL connection |
+| `PHOTO_TIMEOUT` | no | time allowed for one photo, Go duration (`60s`, `2m`); default `60s` |
+| `PHOTO_WORKERS` | no | number of parallel photo workers, `1`–`8`; default `4` |
 
-Configuration loading and validation are isolated in `internal/config`.
+Invalid values stop the bot at startup with a clear error. Other updates (text, buttons) have a fixed 5-second timeout. The PostgreSQL pool is fixed at 10 connections.
 
----
+Use `.env.example` as a template. The real `.env` file and all credentials must remain local and ignored by Git.
 
-## Technology Stack
+## Local development
 
-The current technical direction includes:
+### Requirements
 
-- **Go** — primary application language.
-- **Telegram Bot API** — initial user-facing transport.
-- **PostgreSQL** — primary persistent data store.
-- **Docker / Docker Compose** — local and deployment infrastructure where applicable.
-- **Git / GitHub** — source control and project management.
-- **Database migrations** — version-controlled schema evolution.
+- Go 1.26 or newer;
+- PostgreSQL;
+- a Telegram bot token.
 
-Additional libraries and infrastructure will be introduced only when required by the implementation.
+Migrations are applied automatically at startup.
 
----
+### Run the project
 
-## Development Principles
+```bash
+go mod download
+go test ./...
+go run ./cmd/bot
+```
 
-### Separation of Responsibilities
+### Check changes
 
-Telegram transport, business logic, persistence, configuration, and application startup should remain independently organized.
+```bash
+make check
+```
 
-### Explicit Business Logic
+`make check` runs gofmt, `git diff --check`, `go mod verify`, `go vet`, `go test -race` and `go build`. Enable the same checks before every push with `make hooks`.
 
-Business rules should be represented explicitly in application/domain logic rather than hidden inside Telegram handlers or database queries.
+### Integration tests
 
-### Human-Controlled Verification
+Repository tests that need a real database are marked with the `integration` build tag and are skipped unless `TEST_DATABASE_URL` points to a **separate test database** (never production). The test database must have all migrations applied.
 
-Automated systems should assist with repetitive technical operations without silently replacing business decisions that require human visual judgment.
+```bash
+TEST_DATABASE_URL=postgres://user:pass@host:5432/faizapp_test?sslmode=disable \
+  go test -tags integration ./internal/repository/postgres/
+```
 
-### Auditability
+The tests create their own rows with random Telegram IDs and delete them afterwards.
 
-Important operational actions should be traceable, especially:
+## Database
 
-- Verification results.
-- Rejections.
-- Comments.
-- Corrections.
-- User-role changes.
-- Relevant administrative actions.
+PostgreSQL is the persistent source of truth. Schema changes are introduced only through versioned migrations.
 
-### Incremental Development
+Current entities: users, roles, work groups, territories (with their late time), SR codes (with their report position), brands (with photos per merch), photos, the photo job queue and the record of sent reports. Planned: plans, comments and verification results. Operational totals are computed from `photos`, not stored.
 
-The system is developed in small, verifiable stages. New infrastructure should not be introduced before it is required by the current stage.
+Telegram handlers must not contain raw SQL.
 
----
+## Roadmap
 
-## Development Roadmap
+### Foundation — completed
 
-### Stage 1 — Minimal Telegram Runtime
+- [x] Telegram bot initialization and long polling.
+- [x] Environment configuration and validation.
+- [x] PostgreSQL connection pool.
+- [x] Versioned migrations.
+- [x] User registration through Telegram contacts.
+- [x] Administrator approval and rejection.
+- [x] Role selection through inline keyboards.
+- [x] Work groups and territories.
+- [x] Sales representative and supervisor assignment workflows.
 
-- Telegram bot initialization.
-- Polling-based update processing.
-- `/start` interaction.
-- Basic handler structure.
-- Initial project architecture.
+### Photo reporting — in progress
 
-### Stage 2 — Application Foundation
+- [x] Receive Telegram photos.
+- [x] Download photo files.
+- [x] Store sender and message metadata.
+- [x] Calculate SHA-256 hashes.
+- [x] Reject exact duplicates.
+- [x] Accept photos from unregistered senders and invite them to register.
+- [x] Count photos for sales representatives and supervisors only.
+- [x] Configurable photo timeout.
+- [x] Bounded concurrent processing (photo workers).
+- [x] Store the Telegram album id as metadata.
+- [x] Durable queue with retries.
+- [x] Reply only on anomalies.
+- [x] Send the registration link exactly once.
+- [ ] Detect potential (non-identical) duplicates.
+- [ ] Link photos to work/reporting events.
 
-#### Stage 2.1 — Configuration — Completed
+### Dispatcher verification — planned
 
-- `.env` based configuration.
-- Telegram configuration.
-- PostgreSQL configuration model.
-- Configuration validation.
-- Centralized configuration loading.
-- Passing the resulting configuration into the application layer.
+- [ ] Accept a photo report.
+- [ ] Accept it with a comment.
+- [ ] Reject it with a reason.
+- [ ] Notify the corresponding employee.
+- [ ] Recalculate operational counters.
 
-#### Stage 2.2 — PostgreSQL Foundation — Next
+### Automation and reporting — planned
 
-- PostgreSQL connection.
-- Connection pool.
-- Database connectivity validation.
-- Migration infrastructure.
-- Initial database schema.
+- [x] Merch accounting (photos ÷ photos per merch of the brand).
+- [x] Scheduled daily reports at 12:30 and 16:00 for dispatchers.
+- [x] Month-to-date merch report.
+- [x] Missed reports after downtime.
+- [ ] Daily and monthly plans.
+- [ ] Employee reminders.
+- [ ] Weekly/monthly reports on request.
+- [ ] Management reports and Excel-compatible exports.
 
-#### Stage 2.3 — User Registration
+### Operations — planned
 
-- Telegram identity handling.
-- Contact-based registration.
-- Employee records.
-- Role assignment.
-- User persistence.
-- Basic authorization.
+- [ ] Docker Compose deployment on a VPS.
+- [ ] Health check, structured logs, restart policy.
+- [ ] Daily external PostgreSQL backups and restore check.
+- [ ] Deploy, rollback and incident runbook.
 
-#### Stage 2.4 — Core Domain
+### Future platform capabilities
 
-Planned entities include:
+- [ ] Web interface and personal dashboards.
+- [ ] Trade-point auditing.
+- [ ] Planogram management.
+- [ ] Advanced analytics.
+- [ ] AI-assisted photo analysis.
 
-- Users / employees.
-- Plans.
-- Merchandising activities.
-- Photos.
-- Comments.
-- Verification results.
-
-#### Stage 2.5 — Photo Reporting
-
-- Telegram photo reception.
-- Photo persistence.
-- File hashing.
-- Duplicate detection.
-- Sender association.
-- Report/work association.
-
-#### Stage 2.6 — Dispatcher Verification
-
-- Accept.
-- Accept with comment.
-- Reject.
-- Dispatcher comments.
-- Employee notifications.
-- Corrected statistics.
-
-### Stage 3 — Operational Automation
-
-- Scheduled checks.
-- Reminders.
-- End-of-day reports.
-- Plan tracking.
-- Employee performance summaries.
-
-### Stage 4 — Reporting and Analytics
-
-- Daily reports.
-- Monthly statistics.
-- Management reporting.
-- Excel-compatible reporting workflows.
-- Historical performance analysis.
-
-### Stage 5 — Advanced Platform Capabilities
-
-Potential future capabilities:
-
-- Web application.
-- Personal dashboards.
-- Trade-point auditing.
-- Planogram management.
-- Advanced analytics.
-- AI-assisted photograph analysis.
-
-These capabilities are intentionally outside the initial implementation scope.
-
----
-
-## Current Development Status
-
-The project has completed the initial configuration foundation.
-
-The application currently has:
-
-- Go application entry point.
-- Application startup layer.
-- Telegram bot initialization.
-- Polling update processing.
-- Environment-based configuration.
-- Separate Telegram and database configuration models.
-- Configuration validation.
-- Centralized configuration loading.
-- Configuration passed from the entry point into the application layer.
-
-**Next major implementation target: PostgreSQL foundation.**
-
----
-
-## Security
-
-The following rules are mandatory:
+## Security rules
 
 - Never commit `.env` files.
-- Never commit Telegram bot tokens.
-- Never commit database passwords.
+- Never commit Telegram tokens or database passwords.
 - Never place production credentials in source code.
-- Keep `.env.example` free of real secrets.
-- Rotate credentials immediately if they are accidentally exposed.
+- Never log secrets.
+- Enforce administrative authorization on the server side.
+- Treat Telegram UI visibility as presentation, not authorization.
 
----
+## Git workflow
 
-## Repository Workflow
+Development changes are intended to flow through `develop` using focused feature branches and pull requests.
 
-The project uses Git and GitHub for source control and project management.
+```text
+feature branch → tests → pull request → CI → develop
+```
 
-The repository should maintain:
+Recommended checks before opening a pull request:
 
-- Clean, focused commits.
-- Meaningful commit messages.
-- Reviewable changes.
-- Version-controlled migrations.
-- No credentials or local runtime secrets.
+```bash
+gofmt -w .
+git diff --check
+go test ./...
+```
 
-GitHub Projects and Issues are used to track implementation stages, tasks, technical work, and progress.
+## Development principles
 
----
+- Keep transport, business logic, persistence, and startup responsibilities separate.
+- Prefer small, testable changes.
+- Keep important operational actions auditable.
+- Do not introduce infrastructure before it is needed.
+- Preserve original records behind derived statistics.
+- Use automation to assist people, not to hide business decisions.
 
-## Status
+## Current focus
+
+```text
+Pilot
+    │
+    ├── Reliable photo intake            ✅
+    ├── Merch and scheduled reports      ✅
+    ├── Database cleanup before launch   ← next
+    ├── VPS deployment and backups
+    └── End-to-end acceptance
+```
+
+## Project status
 
 **Active development**
 
-FaizApp is currently progressing from the minimal Telegram runtime toward its PostgreSQL and user-management foundation.
-
----
+The application foundation, user-management workflows, group assignments, the photo-reporting layer (including unregistered senders, role-based counting, parallel workers, a durable photo queue, anomaly-only replies and a one-time registration link), merch accounting and scheduled reports for dispatchers are implemented. The next step towards the pilot is VPS deployment.
 
 ## License
 
-Internal project. No public license has been defined at this stage.
+Internal company project. No public license has been defined.

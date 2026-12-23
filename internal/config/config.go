@@ -1,9 +1,11 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
+	"time"
 
 	"github.com/joho/godotenv"
 )
@@ -17,8 +19,11 @@ type DBConfig struct {
 }
 
 type BotConfig struct {
-	Token   string `json:"token"`
-	BotMode string `json:"botMode"`
+	Token        string        `json:"token"`
+	BotMode      string        `json:"botMode"`
+	AdminTGID    int64         `json:"adminTGID"`
+	PhotoTimeout time.Duration `json:"photoTimeout"`
+	PhotoWorkers int           `json:"photoWorkers"`
 }
 
 type Config struct {
@@ -39,6 +44,7 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return &Config{
 		Bot: *tgBot,
 		DB:  *db,
@@ -90,16 +96,51 @@ func NewDBConfig() (*DBConfig, error) {
 func NewBotConfig() (*BotConfig, error) {
 	tgToken := os.Getenv("TGBOTAPI_TOKEN")
 	botMode := os.Getenv("BOT_MODE")
+	tgAdminValue := os.Getenv("ADMIN_TELEGRAM_ID")
+	photoTimeout := 60 * time.Second // если в .env ничего нет
+	timeValue := os.Getenv("PHOTO_TIMEOUT")
+	if tgToken == "" || botMode == "" || tgAdminValue == "" {
+		return nil, fmt.Errorf("TGBOTAPI_TOKEN, BOT_MODE and ADMIN_TELEGRAM_ID are required")
+	}
+	tgAdmin, err := strconv.ParseInt(tgAdminValue, 10, 64)
+	if err != nil {
+		return nil, errors.New("ADMIN_TELEGRAM_ID must be a valid integer")
+	}
 
-	if tgToken == "" || botMode == "" {
-		return &BotConfig{}, fmt.Errorf("TGBOTAPI_TOKEN and BOT_MODE are required")
+	if tgAdmin <= 0 {
+		return nil, errors.New("tgAdmin must be a positive integer")
 	}
 
 	if botMode != "polling" {
-		return &BotConfig{}, fmt.Errorf("BOT_MODE must be 'polling'")
+		return nil, fmt.Errorf("BOT_MODE must be 'polling'")
+	}
+	if timeValue != "" {
+		dur, err := time.ParseDuration(timeValue)
+		if err != nil {
+			return nil, fmt.Errorf("PHOTO_TIMEOUT must be a duration like 60s: %w", err)
+		}
+		if dur <= 0 {
+			return nil, errors.New("PHOTO_TIMEOUT must be greater than zero")
+		}
+		photoTimeout = dur
+	}
+	photoWorkers := 4
+	workersValue := os.Getenv("PHOTO_WORKERS")
+	if workersValue != "" {
+		numWorkers, err := strconv.Atoi(workersValue)
+		if err != nil {
+			return nil, fmt.Errorf("PHOTO_WORKERS must be a valid integer: %w", err)
+		}
+		if numWorkers < 1 || numWorkers > 8 {
+			return nil, errors.New("PHOTO_WORKERS must be between 1 and 8")
+		}
+		photoWorkers = numWorkers
 	}
 	return &BotConfig{
-		Token:   tgToken,
-		BotMode: botMode,
+		Token:        tgToken,
+		BotMode:      botMode,
+		AdminTGID:    tgAdmin,
+		PhotoTimeout: photoTimeout,
+		PhotoWorkers: photoWorkers,
 	}, nil
 }
